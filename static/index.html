@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ETA Heizungssteuerung</title>
+<link rel="stylesheet" href="/static/style.css">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3.0.0/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
+</head>
+<body>
+<header>
+  <div class="header-left">
+    <span class="logo">🔥 ETA Heizungssteuerung</span>
+  </div>
+  <div class="header-right">
+    <span id="conn-eta"  class="badge badge-red">ETA ●</span>
+    <span id="conn-mqtt" class="badge badge-red">MQTT ●</span>
+    <span id="conn-ws"   class="badge badge-red">WS ●</span>
+    <span id="last-update" class="muted">–</span>
+  </div>
+</header>
+
+<main>
+
+  <!-- ── Status-Cards ──────────────────────────────────────────────────── -->
+  <section class="cards">
+
+    <div class="card" id="card-puffer">
+      <div class="card-label">Puffer</div>
+      <div class="card-value" id="puffer-val">–</div>
+      <div class="progress-bar"><div class="progress-fill" id="puffer-bar"></div></div>
+      <div class="card-sub" id="puffer-status">–</div>
+    </div>
+
+    <div class="card" id="card-kessel">
+      <div class="card-label">Kessel / Holz</div>
+      <div class="card-value" id="kessel-status">–</div>
+      <div class="card-sub" id="kessel-leistung">–</div>
+      <div class="badge-row">
+        <span class="badge" id="holz-badge">Holz inaktiv</span>
+      </div>
+    </div>
+
+    <div class="card" id="card-gas">
+      <div class="card-label">Gas (Bosch)</div>
+      <div class="card-value" id="gas-status">–</div>
+      <div class="card-sub" id="gas-temp">–</div>
+      <div class="badge-row">
+        <span class="badge" id="gas-badge">Aus</span>
+      </div>
+    </div>
+
+    <div class="card" id="card-aussen">
+      <div class="card-label">Außentemperatur</div>
+      <div class="card-value" id="aussen-temp">–</div>
+      <div class="card-sub" id="warmwasser-temp">WW: –</div>
+    </div>
+
+    <div class="card card-wide" id="card-decision">
+      <div class="card-label">Entscheidung</div>
+      <div class="card-value decision-text" id="decision-reason">–</div>
+      <div class="badge-row">
+        <span class="badge badge-blue" id="rule-badge">–</span>
+        <span class="badge" id="auto-badge">Automatik: AUS</span>
+        <span class="badge badge-yellow" id="test-badge">TESTMODUS</span>
+        <span class="badge badge-red" id="safety-badge" style="display:none">SICHERHEIT</span>
+      </div>
+      <div class="card-sub muted" id="last-command">–</div>
+    </div>
+
+    <div class="card card-wide" id="card-error" style="display:none">
+      <div class="card-label">⚠ Fehler / Warnung</div>
+      <div class="card-value error-text" id="error-text">–</div>
+    </div>
+
+  </section>
+
+  <!-- ── Steuerung ─────────────────────────────────────────────────────── -->
+  <section class="controls">
+    <div class="controls-group">
+      <div class="group-label">Automatik</div>
+      <button onclick="ctrl('automation_on')"  class="btn btn-green">EIN</button>
+      <button onclick="ctrl('automation_off')" class="btn btn-red">AUS</button>
+    </div>
+    <div class="controls-group">
+      <div class="group-label">Gas manuell</div>
+      <button onclick="ctrl('gas_on')"  class="btn btn-red">Gas EIN</button>
+      <button onclick="ctrl('gas_off')" class="btn btn-green">Gas AUS</button>
+    </div>
+    <div class="controls-group">
+      <div class="group-label">Override</div>
+      <button onclick="ctrlOverride('gas_on')"  class="btn btn-yellow">Gas EIN 60min</button>
+      <button onclick="ctrlOverride('gas_off')" class="btn btn-yellow">Gas AUS 60min</button>
+      <button onclick="ctrl('clear_override')" class="btn btn-gray">Override löschen</button>
+    </div>
+    <div class="controls-group">
+      <div class="group-label">System</div>
+      <button onclick="ctrl('test_mode_on')"  class="btn btn-yellow">Testmodus EIN</button>
+      <button onclick="ctrl('test_mode_off')" class="btn btn-gray">Testmodus AUS</button>
+      <button onclick="ctrl('refresh')" class="btn btn-blue">⟳ Refresh</button>
+      <button onclick="ctrl('ha_discovery')" class="btn btn-gray">HA Discovery</button>
+    </div>
+    <div class="controls-group">
+      <div class="group-label">Schwellwerte</div>
+      <label>Gas EIN unter <input type="number" id="thr-on"  value="40" min="0" max="100" step="1"> %</label>
+      <label>Gas AUS über  <input type="number" id="thr-off" value="45" min="0" max="100" step="1"> %</label>
+      <button onclick="setThresholds()" class="btn btn-blue">Setzen</button>
+    </div>
+  </section>
+
+  <!-- ── Charts ────────────────────────────────────────────────────────── -->
+  <section class="charts">
+    <div class="chart-box">
+      <div class="chart-title">Puffer Ladezustand (24h)</div>
+      <canvas id="chart-puffer"></canvas>
+    </div>
+    <div class="chart-box">
+      <div class="chart-title">Temperaturen (24h)</div>
+      <canvas id="chart-temps"></canvas>
+    </div>
+    <div class="chart-box">
+      <div class="chart-title">Gas läuft / Holz aktiv (24h)</div>
+      <canvas id="chart-status"></canvas>
+    </div>
+    <div class="chart-box">
+      <div class="chart-title">Außentemperatur (24h)</div>
+      <canvas id="chart-aussen"></canvas>
+    </div>
+  </section>
+
+  <!-- ── Events / Log ──────────────────────────────────────────────────── -->
+  <section class="log-section">
+    <div class="log-header">
+      <span>Events / Log</span>
+      <button onclick="loadEvents()" class="btn btn-gray btn-sm">Aktualisieren</button>
+    </div>
+    <table class="log-table">
+      <thead><tr><th>Zeit</th><th>Typ</th><th>Beschreibung</th><th>Regel</th><th>OK</th></tr></thead>
+      <tbody id="event-tbody"></tbody>
+    </table>
+  </section>
+
+  <!-- ── ETA-Fehler ─────────────────────────────────────────────────────── -->
+  <section class="log-section">
+    <div class="log-header">
+      <span>ETA Fehler</span>
+      <button onclick="loadEtaErrors()" class="btn btn-gray btn-sm">Aktualisieren</button>
+    </div>
+    <table class="log-table">
+      <thead><tr><th>Zeit</th><th>FUB</th><th>Meldung</th><th>Priorität</th></tr></thead>
+      <tbody id="error-tbody"></tbody>
+    </table>
+  </section>
+
+</main>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

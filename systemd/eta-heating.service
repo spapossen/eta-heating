@@ -1,0 +1,30 @@
+[Unit]
+Description=ETA Heizungssteuerung
+Documentation=https://github.com/yourname/eta-heating
+After=network.target mosquitto.service
+Wants=mosquitto.service
+
+[Service]
+Type=simple
+User=eta-heating
+Group=eta-heating
+WorkingDirectory=/opt/eta-heating
+Environment=ETA_CONFIG=/etc/eta-heating/config.yaml
+ExecStart=/opt/eta-heating/venv/bin/uvicorn eta_heating.main:app \
+    --host 0.0.0.0 \
+    --port 8000 \
+    --log-level warning
+Restart=on-failure
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=eta-heating
+
+# Sicherheit
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/eta-heating /var/log/eta-heating /etc/eta-heating
+
+[Install]
+WantedBy=multi-user.target
