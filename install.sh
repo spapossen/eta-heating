@@ -41,10 +41,14 @@ for dir in "$INSTALL_DIR" "$CONFIG_DIR" "$LOG_DIR" "$DATA_DIR"; do
 done
 
 # ── 4. Code installieren ───────────────────────────────────────────────────
-info "Kopiere Projektdateien nach $INSTALL_DIR..."
-find "$SCRIPT_DIR" -maxdepth 1 -not -name 'venv' -not -name '.' | tail -n +2 | while read -r item; do
-    cp -r "$item" "$INSTALL_DIR/"
-done
+if [[ "$(realpath "$SCRIPT_DIR")" != "$(realpath "$INSTALL_DIR")" ]]; then
+    info "Kopiere Projektdateien nach $INSTALL_DIR..."
+    find "$SCRIPT_DIR" -maxdepth 1 -not -name 'venv' -not -name '.' | tail -n +2 | while read -r item; do
+        cp -r "$item" "$INSTALL_DIR/"
+    done
+else
+    info "Script läuft bereits aus $INSTALL_DIR – kein Kopieren nötig"
+fi
 # __pycache__ entfernen
 find "$INSTALL_DIR" -type d -name '__pycache__' -exec rm -rf {} + 2>/dev/null || true
 find "$INSTALL_DIR" -name '*.pyc' -delete 2>/dev/null || true
