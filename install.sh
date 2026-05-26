@@ -42,17 +42,12 @@ done
 
 # ── 4. Code installieren ───────────────────────────────────────────────────
 info "Kopiere Projektdateien nach $INSTALL_DIR..."
-rsync -a --exclude='venv' --exclude='__pycache__' --exclude='*.pyc' \
-    "$SCRIPT_DIR/" "$INSTALL_DIR/"
-
-# endpunkte.txt kopieren falls vorhanden
-ENDPUNKTE_SRC="$(dirname "$SCRIPT_DIR")/endpunkte.txt"
-if [[ -f "$ENDPUNKTE_SRC" ]]; then
-    info "Kopiere endpunkte.txt..."
-    cp "$ENDPUNKTE_SRC" "$INSTALL_DIR/endpunkte.txt"
-else
-    warn "endpunkte.txt nicht gefunden. Bitte manuell nach $INSTALL_DIR kopieren."
-fi
+find "$SCRIPT_DIR" -maxdepth 1 -not -name 'venv' -not -name '.' | tail -n +2 | while read -r item; do
+    cp -r "$item" "$INSTALL_DIR/"
+done
+# __pycache__ entfernen
+find "$INSTALL_DIR" -type d -name '__pycache__' -exec rm -rf {} + 2>/dev/null || true
+find "$INSTALL_DIR" -name '*.pyc' -delete 2>/dev/null || true
 
 # ── 5. Python venv ─────────────────────────────────────────────────────────
 info "Erstelle Python-Virtualenv..."
@@ -74,8 +69,28 @@ fi
 info "Konfiguriere Mosquitto..."
 cp "$INSTALL_DIR/systemd/mosquitto-eta.conf" /etc/mosquitto/conf.d/eta.conf
 systemctl enable mosquitto
-systemctl restart mosquitto
-info "Mosquitto läuft auf localhost:1883"
+if ! systemctl restart mosquitto; then
+    warn "Mosquitto Neustart fehlgeschlagen – prüfe: journalctl -u mosquitto -n 20"
+    warn "Versuche alternative Konfiguration..."
+    # Fallback: Hauptkonfiguration direkt schreiben
+    cat > /etc/mosquitto/mosquitto.conf << 'EOF'
+pid_file /run/mosquitto/mosquitto.pid
+persistence true
+persistence_location /var/lib/mosquitto/
+log_dest file /var/log/mosquitto/mosquitto.log
+listener 1883
+allow_anonymous true
+include_dir /etc/mosquitto/conf.d
+EOF
+    rm -f /etc/mosquitto/conf.d/eta.conf
+    if ! systemctl restart mosquitto; then
+        warn "Mosquitto startet nicht. Das System läuft ohne MQTT weiter."
+    else
+        info "Mosquitto läuft (Fallback-Config)"
+    fi
+else
+    info "Mosquitto läuft auf localhost:1883"
+fi
 
 # ── 8. Berechtigungen ──────────────────────────────────────────────────────
 info "Setze Berechtigungen..."
